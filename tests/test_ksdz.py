@@ -122,3 +122,42 @@ def test_dc_component_is_dropped(enc):
 def test_compress_is_deterministic(enc):
     data = np.random.default_rng(SEED).bytes(50_000)
     assert enc.compress(data) == enc.compress(data)
+
+
+# --- malformed input (from claude/test-coverage-analysis + claude/todo-implementation)
+
+def test_decompress_out_of_bounds_index_raises_value_error(enc):
+    payload = struct.pack("<QH", 4, 1) + struct.pack("<Iff", 999, 1.0, 2.0)
+    with pytest.raises(ValueError, match="out of range"):
+        enc.decompress(payload)
+
+
+@pytest.mark.parametrize("payload", [b"", b"\x00\x01\x02", struct.pack("<QH", 128, 5)])
+def test_decompress_truncated_input_raises(enc, payload):
+    with pytest.raises(struct.error):
+        enc.decompress(payload)
+
+
+# --- imprint and _to_bytes ------------------------------------------------
+
+def test_imprint_is_deterministic_bytes_of_same_length(enc):
+    data = np.random.default_rng(SEED).bytes(64)
+    a, b = enc.imprint(data), enc.imprint(data)
+    assert isinstance(a, bytes) and a == b and len(a) == len(data)
+
+
+def test_imprint_boosts_lotus_frequencies(enc):
+    data = np.random.default_rng(SEED).bytes(64)
+    spec = np.abs(np.fft.fft(enc._to_signal(enc.imprint(data))))
+    spec[0] = 0
+    top = set(np.argsort(spec)[-2 * len(enc.lotus_freqs):])
+    for k in enc.lotus_freqs:
+        assert k in top and (len(spec) - k) in top
+
+
+def test_to_bytes_constant_signal_maps_to_128(enc):
+    assert enc._to_bytes(np.zeros(16)) == bytes([128]) * 16
+
+
+def test_to_bytes_stretches_to_full_range(enc):
+    assert _u8(enc._to_bytes(np.array([-10.0, 0.0, 10.0]))).tolist() == [0, 127, 255]

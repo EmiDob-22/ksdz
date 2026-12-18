@@ -23,6 +23,6 @@ Earlier wording promised "90% savings on cloud storage". That claim is
 withdrawn: storage savings depend on how much loss your use case tolerates.
 
 ## Evaluate before you buy
-Run `python bench/bench_ksdz.py --json results.json` on your own data and
-check `psnr_db` and `exact_byte_frac` against your fidelity requirements.
+Run `python benchmarks/benchmark_runner.py --all --output results.json`, add
+your own data as a dataset, and check `nrmse`, `psnr_db` and `exact_byte_frac` against your fidelity requirements.
 See README for reference numbers and how to read them.
