@@ -20,7 +20,7 @@ class KSDZ_Quantum_Encoder:
             normalized = 255 * (signal - sig_min) / (sig_max - sig_min)
         else:
             normalized = signal + 128
-        return np.clip(normalized, 0, 255).astype(np.uint8)
+        return np.clip(normalized, 0, 255).astype(np.uint8).tobytes()
 
     def imprint(self, data_bytes, strength_factor=2.0):
         sig = self._to_signal(data_bytes)
