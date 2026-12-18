@@ -23,7 +23,7 @@ This is a research / demonstration codebase, not a production-hardened library.
 | :--- | :--- |
 | `ksdz_core.py` | Core engine: `KSDZ_Quantum_Encoder` (imprint / compress / decompress). |
 | `omega_16d_quantum.py` | Demo: `Omega16D_Quantum_System` evolves a 16-D oscillator system and archives the trajectory through the encoder. |
-| `benchmarks/` | Reproducible evaluation suite (see "Benchmark suite"). |
+| `benchmarks/` | Reproducible evaluation suite (see "Benchmark suite"), incl. `rate_distortion.py` (KSDZ vs ZFP and simple lossy coders). |
 | `docs/` | Research notes: operator model, rate–distortion, spectral compressibility, literature mapping, retrospective. |
 | `tests/` | pytest suite for the core, the demo, the benchmark suite and the AR1 hooks. |
 | `.github/workflows/ci.yml` | CI: pytest + benchmark on x86_64 and arm64, Python 3.11–3.14. |
@@ -61,6 +61,15 @@ bytes, the chance-level anchor: lossless ratio ≈ 0, KSDZ exact bytes ≈ 1/256
 Prefer the normalized metrics (`nrmse`, `spectral_distortion_normalized`,
 `psnr_db`) across datasets. Timing is best-of-`--repeat`; the slowest run is
 kept as `encode_seconds_max`.
+
+`benchmarks/rate_distortion.py` compares lossy coders with each other, which
+is a different question from `benchmark_runner.py`. It reports PSNR against
+bits per value for `ksdz_topk`, `zfp_accuracy` (zfpy, optional, in
+`requirements-zfp.txt` because there is no Termux wheel), `quant_zlib`,
+`quant_delta_zlib` and `mean_only`. Each KSDZ point gets a verdict:
+`dominated`, `not_dominated` or `no_rival_at_rate`. Never present
+`no_rival_at_rate` as a KSDZ win. Do not use zfpy's fixed-rate mode: in 1.0.1
+it aborted the process on 1-D input.
 
 ## Architecture
 
@@ -102,7 +111,10 @@ header format, `gene_format` and `gene_size` consistent between `compress` and
   single-tone anchor; chance-level recovery on uniform bytes; dropped DC term;
   `imprint()` boosts the lotus bins; malformed-input errors; Omega16D demo
   shape and snapshot size; benchmark class separation and schema validity;
-  dataset determinism (same `(name, N, seed)` → same SHA256).
+  dataset determinism (same `(name, N, seed)` → same SHA256); rate–distortion
+  verdicts (N = 10⁶: 30/40 KSDZ points dominated, 24 of them by the mean).
+  KSDZ loses to the mean because the DC bin is dropped and `_to_bytes` applies
+  a min/max stretch.
 - **Unverified on the target device:** all throughput numbers. Device runs
   (Samsung S24, Exynos 2400) must be pinned to the X4 core with best-of-3.
 - **Open questions:** intended ranges for `top_k` and `strength_factor`;

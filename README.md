@@ -72,6 +72,67 @@ How to read the table:
 - The earlier device label was also wrong: the Galaxy S24 SM-S921B runs an
   Exynos 2400, not a Snapdragon 8 Gen 3.
 
+### Rate–distortion against other lossy coders
+
+Between lossy coders the fair comparison is quality (PSNR) at a given rate
+(bits per value, bpv). `benchmarks/rate_distortion.py` sweeps each coder over
+operating points on the same uint8 inputs:
+
+- `ksdz_topk`: top_k ∈ {1, 3, 10, …, 3000};
+- `zfp_accuracy`: [ZFP](https://github.com/LLNL/zfp) (`zfpy`) fixed-accuracy
+  mode on float32, tolerance 0.5 … 256;
+- `quant_zlib`: uniform quantization with step q, then zlib;
+- `quant_delta_zlib`: the same quantization, then first differences (a 1-D
+  Lorenzo predictor, the core idea of SZ), then zlib;
+- `mean_only`: one byte, the rounded mean. This is the zero-information anchor.
+
+For every KSDZ point the report gives a verdict:
+
+- `dominated`: some rival reaches the same PSNR or better at the same rate or
+  lower;
+- `not_dominated`: cheaper rivals exist, but all of them have lower PSNR;
+- `no_rival_at_rate`: the sweep has nothing as cheap, so it says nothing either
+  way.
+
+```bash
+pip install -r benchmarks/requirements.txt -r benchmarks/requirements-zfp.txt
+python benchmarks/rate_distortion.py --all --sizes 1000000 --output rd.json
+```
+
+Reference run: x86_64 container, Python 3.13.18, NumPy 2.5.3, zfpy 1.0.1,
+N = 10⁶, seed 1234, 2026-12-18. Sizes and PSNR are deterministic. At
+N = 10⁶, KSDZ top_k = 10 costs 0.001 bpv and top_k = 1000 costs 0.096 bpv.
+
+| dataset | KSDZ top_k=10 | KSDZ top_k=1000 | mean only | quant+delta+zlib, q=16 | ZFP, tol=256 |
+|:--|--:|--:|--:|--:|--:|
+| uniform_bytes | 9.7 dB | 0.096 bpv / 10.5 dB | 10.8 dB | 5.063 bpv / 34.8 dB | 4.92 bpv / 16.3 dB |
+| gaussian_noise | 14.4 dB | 0.096 bpv / 17.3 dB | 19.6 dB | 3.580 bpv / 34.8 dB | 4.32 bpv / 18.8 dB |
+| lorenz_trajectory | 11.9 dB | 0.096 bpv / 14.5 dB | 13.8 dB | 0.432 bpv / 34.8 dB | 3.92 bpv / 21.3 dB |
+| random_walk | 21.1 dB | 0.096 bpv / 39.8 dB | 12.6 dB | 0.085 bpv / 34.9 dB | 3.80 bpv / 21.3 dB |
+| sinusoidal_mixture | 19.9 dB | 0.096 bpv / 31.8 dB | 12.0 dB | 0.011 bpv / 35.0 dB | 3.72 bpv / 21.8 dB |
+
+Out of 40 KSDZ points, 30 are dominated, 10 are not dominated and 0 have no
+rival at their rate. What the run shows:
+
+- **KSDZ often loses to the mean.** On uniform bytes, Gaussian noise and most
+  of the Lorenz trajectory, a single byte holding the mean beats every KSDZ
+  point (24 of the 30 dominated points). The cause is that `compress` drops
+  the DC bin and `_to_bytes` stretches the reconstruction to the full 0–255
+  range. Keeping the DC bin and not stretching gives at least the mean's PSNR
+  (container check at N = 65 536: Gaussian noise, top_k = 10, 14.1 → 18.6 dB).
+  This is the first thing to fix in the codec.
+- **KSDZ is not dominated at very low rates on smooth or periodic signals.**
+  On the random walk and the sinusoid at ≤ 0.1 bpv, no coder in the sweep
+  matches it. Above that, quantization with delta coding and zlib wins.
+- **ZFP is the wrong rival for 1-D data.** ZFP works on 4-value blocks in 1-D,
+  so even at a tolerance of 256 it costs 3.7–4.9 bpv. It is built for 2-D and
+  3-D fields. A fair 1-D state-of-the-art comparison needs SZ3, which has no
+  pip wheel; that comparison is still to be done.
+- zfpy 1.0.1's fixed-rate mode aborted the process on 1-D input in our
+  container, so only fixed-accuracy mode is used.
+- zfpy has no Termux wheel, so it lives in `requirements-zfp.txt`. Without
+  it, ZFP rows are reported as `unavailable`.
+
 ## Demo note
 
 `omega_16d_quantum.py` calls `imprint()` before `compress()`. `imprint()`

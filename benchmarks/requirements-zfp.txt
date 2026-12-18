@@ -1,0 +1,4 @@
+# Optional ZFP (LLNL) rival for rate_distortion.py. Kept out of requirements.txt:
+# zfpy ships manylinux/macOS/Windows wheels only, so on Termux (Android) pip
+# would try to build it from source. Without it, ZFP rows are "unavailable".
+zfpy>=1.0.1
