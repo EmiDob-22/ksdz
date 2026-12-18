@@ -33,23 +33,36 @@ approx = enc.decompress(sketch)         # bytes, len(approx) == len(data)
 
 ## Benchmark
 
-Run `python bench/bench_ksdz.py --json results.json`. It uses a fixed seed,
-best-of-k timing, and records the platform and versions.
+The `benchmarks/` suite compares KSDZ with lossless coders (zlib, zstd, lz4)
+on five deterministic datasets, keeping the two classes apart: lossless coders
+report a compression ratio and must round-trip exactly; KSDZ reports fidelity
+(NRMSE, PSNR, exact-byte fraction, spectral distortion) and only a *pseudo*
+size ratio. Every `results.json` records the seed, input SHA256, versions,
+git commit and time, and validates against `benchmarks/results_schema.json`.
 
-Reference run on an x86_64 CI-style container (Python 3.13, NumPy 2.5,
-N = 10⁶ bytes, top_k = 10, seed 0, best-of-3, 2026-12-18). These numbers come
-from a container, not from a phone. Throughput depends on the machine. Sizes,
-exactness and PSNR are deterministic.
+```bash
+pip install -r benchmarks/requirements.txt
+python benchmarks/benchmark_runner.py --all --repeat 3 --output results.json
+```
 
-| dataset | input | KSDZ | zlib -9 | lossless | exact bytes | PSNR |
-|:--|--:|--:|--:|:--:|--:|--:|
-| random uint8 | 1 000 000 | 130 | 1 000 316 | no | 0.38 % | 9.7 dB |
-| sine uint8 | 1 000 000 | 130 | 5 974 | no | 1.17 % | 22.4 dB |
-| noisy sine float32 | 1 000 000 | 130 | 874 840 | no | 0.50 % | 11.9 dB |
+Reference run on an x86_64 container (Python 3.13.18, NumPy 2.5.3, zstandard
+0.26.0, N = 10⁶ bytes, top_k = 10, seed 1234, best-of-3, 2026-12-18, commit
+`78e8953`). These numbers come from a container, not from a phone. Throughput
+depends on the machine; sizes and fidelity are deterministic. Sizes in bytes.
+
+| dataset | KSDZ | zlib -9 | zstd -9 | KSDZ exact bytes | KSDZ PSNR | KSDZ NRMSE |
+|:--|--:|--:|--:|--:|--:|--:|
+| uniform_bytes | 130 | 1 000 316 | 1 000 033 | 0.39 % | 9.7 dB | 0.329 |
+| gaussian_noise | 130 | 856 096 | 855 196 | 0.80 % | 14.4 dB | 0.190 |
+| lorenz_trajectory | 130 | 346 219 | 185 457 | 0.61 % | 11.9 dB | 0.253 |
+| random_walk | 130 | 127 513 | 136 360 | 1.95 % | 21.1 dB | 0.088 |
+| sinusoidal_mixture | 130 | 6 714 | 6 209 | 1.63 % | 19.9 dB | 0.101 |
 
 How to read the table:
 
-- On random data, 0.38 % exact bytes is the chance level (1/256 ≈ 0.39 %).
+- The KSDZ payload is 130 bytes everywhere because it is fixed by `top_k`,
+  not by the data. Its quality is in the fidelity columns.
+- On uniform bytes, 0.39 % exact bytes is the chance level (1/256 ≈ 0.39 %).
   The source coding theorem rules out lossless compression of i.i.d. uniform
   bytes, so a 130-byte payload has to mean the information is gone.
 - An earlier version of this README claimed "99.99 % compression where GZIP
@@ -77,8 +90,20 @@ pytest -q
 `tests/test_ar1_guard.py` covers the Claude Code AR1 hooks in `.claude/`. The core tests pin down the format (payload size), the round-trip type and
 length, an analytic anchor (a pure cosine at bin `k0` must select `k0` with
 `|X| = A·N/2`), the documented lossiness (random input stays at chance
-level), the dropped DC term, and determinism. CI runs them on x86_64 and on
-arm64 for Python 3.11–3.14, then runs the benchmark and uploads its JSON.
+level), the dropped DC term, malformed input, `imprint()` and determinism.
+`tests/test_benchmarks.py` checks the benchmark suite (class separation,
+schema, uniform-bytes anchor) and `tests/test_omega_16d_quantum.py` the demo.
+CI runs them on x86_64 and on arm64 for Python 3.11–3.14, then runs the
+benchmark and uploads its JSON.
+
+## Research notes
+
+`docs/` holds a mathematical study of KSDZ: an operator model
+(`operator_model.md`), a rate–distortion sweep over `top_k`
+(`rate_distortion.md`), whether the decay exponent α is meaningful
+(`spectral_compressibility.md`), its mapping to best k-term approximation in
+the literature (`literature_mapping.md`), and a retrospective of which claims
+were verified or falsified (`research_retrospective.md`).
 
 ## Claude Code AR1 hooks
 
