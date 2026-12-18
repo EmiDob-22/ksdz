@@ -5,7 +5,7 @@
 
 KSDZ turns a byte stream into a real signal, takes its FFT and keeps only the
 `top_k` largest-magnitude coefficients. The output is a fixed-size
-**spectral sketch**: `10 + 12·top_k` bytes, whatever the input length.
+**spectral sketch**: `23 + 12·top_k` bytes, whatever the input length.
 
 > **KSDZ is lossy.** Decompression does not give back the original bytes.
 > It suits signals whose energy sits in a few frequencies, as a fixed-budget
@@ -15,19 +15,24 @@ KSDZ turns a byte stream into a real signal, takes its FFT and keeps only the
 ## How it works
 
 1. `x[n] = byte[n] / 127.5 − 1`
-2. `X = FFT(x)`; the DC bin is zeroed, so the mean level is not stored.
+2. `X = FFT(x)`. The DC bin (the mean level) is stored in the header and is
+   never counted as one of the `top_k` bins.
 3. Keep the `top_k` bins by `|X[k]|` (at most `N/2`), each stored as
-   `(uint32 index, float32 re, float32 im)`, after a header `(uint64 N, uint16 k)`.
-4. Decompression rebuilds a Hermitian spectrum, runs the inverse FFT and
-   min-max rescales the result to `[0, 255]`. Absolute scale and offset are
-   therefore not kept either.
+   `(uint32 index, float32 re, float32 im)`.
+4. Decompression rebuilds a Hermitian spectrum, runs the inverse FFT and maps
+   back with the exact inverse of step 1, rounded and clipped to `[0, 255]`.
+   Absolute scale and offset are kept.
+
+Format v2: `b"KSDZ"`, version byte `2`, header `'<QHd'` (N, gene count, DC),
+then the genes. Archives in format v1 (header `'<QH'`, no DC, min-max stretch
+on decode) are still readable, and they decode exactly as before.
 
 ## Usage
 
 ```python
 from ksdz_core import KSDZ_Quantum_Encoder
 enc = KSDZ_Quantum_Encoder()
-sketch = enc.compress(data, top_k=10)   # bytes, 10 + 12*top_k long
+sketch = enc.compress(data, top_k=10)   # bytes, 23 + 12*top_k long
 approx = enc.decompress(sketch)         # bytes, len(approx) == len(data)
 ```
 
@@ -46,25 +51,25 @@ python benchmarks/benchmark_runner.py --all --repeat 3 --output results.json
 ```
 
 Reference run on an x86_64 container (Python 3.13.18, NumPy 2.5.3, zstandard
-0.26.0, N = 10⁶ bytes, top_k = 10, seed 1234, best-of-3, 2026-12-18, commit
-`78e8953`). These numbers come from a container, not from a phone. Throughput
+0.26.0, N = 10⁶ bytes, top_k = 10, seed 1234, best-of-3, 2026-12-18, format
+v2). These numbers come from a container, not from a phone. Throughput
 depends on the machine; sizes and fidelity are deterministic. Sizes in bytes.
 
 | dataset | KSDZ | zlib -9 | zstd -9 | KSDZ exact bytes | KSDZ PSNR | KSDZ NRMSE |
 |:--|--:|--:|--:|--:|--:|--:|
-| uniform_bytes | 130 | 1 000 316 | 1 000 033 | 0.39 % | 9.7 dB | 0.329 |
-| gaussian_noise | 130 | 856 096 | 855 196 | 0.80 % | 14.4 dB | 0.190 |
-| lorenz_trajectory | 130 | 346 219 | 185 457 | 0.61 % | 11.9 dB | 0.253 |
-| random_walk | 130 | 127 513 | 136 360 | 1.95 % | 21.1 dB | 0.088 |
-| sinusoidal_mixture | 130 | 6 714 | 6 209 | 1.63 % | 19.9 dB | 0.101 |
+| uniform_bytes | 143 | 1 000 316 | 1 000 033 | 0.40 % | 10.8 dB | 0.290 |
+| gaussian_noise | 143 | 856 096 | 855 196 | 1.49 % | 19.6 dB | 0.104 |
+| lorenz_trajectory | 143 | 346 219 | 185 457 | 0.74 % | 13.8 dB | 0.203 |
+| random_walk | 143 | 127 513 | 136 360 | 2.82 % | 21.7 dB | 0.082 |
+| sinusoidal_mixture | 143 | 6 714 | 6 209 | 1.34 % | 21.4 dB | 0.085 |
 
 How to read the table:
 
-- The KSDZ payload is 130 bytes everywhere because it is fixed by `top_k`,
+- The KSDZ payload is 143 bytes everywhere because it is fixed by `top_k`,
   not by the data. Its quality is in the fidelity columns.
-- On uniform bytes, 0.39 % exact bytes is the chance level (1/256 ≈ 0.39 %).
+- On uniform bytes, 0.40 % exact bytes is the chance level (1/256 ≈ 0.39 %).
   The source coding theorem rules out lossless compression of i.i.d. uniform
-  bytes, so a 130-byte payload has to mean the information is gone.
+  bytes, so a 143-byte payload has to mean the information is gone.
 - An earlier version of this README claimed "99.99 % compression where GZIP
   fails". That figure compared the size of a lossy sketch with the size of
   lossless gzip output, which are different quantities. The claim has been
@@ -100,30 +105,37 @@ python benchmarks/rate_distortion.py --all --sizes 1000000 --output rd.json
 ```
 
 Reference run: x86_64 container, Python 3.13.18, NumPy 2.5.3, zfpy 1.0.1,
-N = 10⁶, seed 1234, 2026-12-18. Sizes and PSNR are deterministic. At
-N = 10⁶, KSDZ top_k = 10 costs 0.001 bpv and top_k = 1000 costs 0.096 bpv.
+N = 10⁶, seed 1234, 2026-12-18, KSDZ format v2. Sizes and PSNR are
+deterministic. At N = 10⁶, KSDZ top_k = 10 costs 0.001 bpv and top_k = 1000
+costs 0.096 bpv. Each verdict also records `margin_db`, the PSNR lead over the
+best cheaper rival.
 
 | dataset | KSDZ top_k=10 | KSDZ top_k=1000 | mean only | quant+delta+zlib, q=16 | ZFP, tol=256 |
 |:--|--:|--:|--:|--:|--:|
-| uniform_bytes | 9.7 dB | 0.096 bpv / 10.5 dB | 10.8 dB | 5.063 bpv / 34.8 dB | 4.92 bpv / 16.3 dB |
-| gaussian_noise | 14.4 dB | 0.096 bpv / 17.3 dB | 19.6 dB | 3.580 bpv / 34.8 dB | 4.32 bpv / 18.8 dB |
-| lorenz_trajectory | 11.9 dB | 0.096 bpv / 14.5 dB | 13.8 dB | 0.432 bpv / 34.8 dB | 3.92 bpv / 21.3 dB |
-| random_walk | 21.1 dB | 0.096 bpv / 39.8 dB | 12.6 dB | 0.085 bpv / 34.9 dB | 3.80 bpv / 21.3 dB |
-| sinusoidal_mixture | 19.9 dB | 0.096 bpv / 31.8 dB | 12.0 dB | 0.011 bpv / 35.0 dB | 3.72 bpv / 21.8 dB |
+| uniform_bytes | 10.8 dB | 0.096 bpv / 10.8 dB | 10.8 dB | 5.063 bpv / 34.8 dB | 4.92 bpv / 16.3 dB |
+| gaussian_noise | 19.6 dB | 0.096 bpv / 19.7 dB | 19.6 dB | 3.580 bpv / 34.8 dB | 4.32 bpv / 18.8 dB |
+| lorenz_trajectory | 13.8 dB | 0.096 bpv / 14.8 dB | 13.8 dB | 0.432 bpv / 34.8 dB | 3.92 bpv / 21.3 dB |
+| random_walk | 21.7 dB | 0.096 bpv / 41.1 dB | 12.6 dB | 0.085 bpv / 34.9 dB | 3.80 bpv / 21.3 dB |
+| sinusoidal_mixture | 21.4 dB | 0.096 bpv / 44.4 dB | 12.0 dB | 0.011 bpv / 35.0 dB | 3.72 bpv / 21.8 dB |
 
-Out of 40 KSDZ points, 30 are dominated, 10 are not dominated and 0 have no
-rival at their rate. What the run shows:
+Out of 40 KSDZ points, 7 are dominated, 33 are not dominated and 0 have no
+rival at their rate. Only 12 of the 33 lead the best cheaper rival by 1 dB or
+more. What the run shows:
 
-- **KSDZ often loses to the mean.** On uniform bytes, Gaussian noise and most
-  of the Lorenz trajectory, a single byte holding the mean beats every KSDZ
-  point (24 of the 30 dominated points). The cause is that `compress` drops
-  the DC bin and `_to_bytes` stretches the reconstruction to the full 0–255
-  range. Keeping the DC bin and not stretching gives at least the mean's PSNR
-  (container check at N = 65 536: Gaussian noise, top_k = 10, 14.1 → 18.6 dB).
-  This is the first thing to fix in the codec.
-- **KSDZ is not dominated at very low rates on smooth or periodic signals.**
-  On the random walk and the sinusoid at ≤ 0.1 bpv, no coder in the sweep
-  matches it. Above that, quantization with delta coding and zlib wins.
+- **Format v2 fixed the loss to the mean.** In format v1, 30 of 40 points
+  were dominated, 24 of them by a single byte holding the mean. The cause was
+  that v1 dropped the DC bin and stretched the reconstruction to the full
+  0–255 range. v2 stores DC and inverts the byte mapping exactly, so its
+  output is an orthogonal projection and its MSE cannot exceed the mean's (up
+  to rounding). A test now asserts this.
+- **Most "not dominated" points on noise are a tie with the mean.** On uniform
+  bytes, Gaussian noise and the Lorenz trajectory, KSDZ leads the mean by less
+  than 1 dB, so it carries almost no information there.
+- **Where KSDZ really wins.** Its 12 points with a lead of 1 dB or more are
+  all on the random walk (top_k 1–1000, up to +19.2 dB) and the sinusoid
+  (top_k 1–100, up to +16.7 dB), at ≤ 0.1 bpv. This is the low-rate regime of
+  smooth or periodic signals. Above that, quantization with delta coding and
+  zlib wins (4 of the 7 dominated points).
 - **ZFP is the wrong rival for 1-D data.** ZFP works on 4-value blocks in 1-D,
   so even at a tolerance of 256 it costs 3.7–4.9 bpv. It is built for 2-D and
   3-D fields. A fair 1-D state-of-the-art comparison needs SZ3, which has no
@@ -151,7 +163,7 @@ pytest -q
 `tests/test_ar1_guard.py` covers the Claude Code AR1 hooks in `.claude/`. The core tests pin down the format (payload size), the round-trip type and
 length, an analytic anchor (a pure cosine at bin `k0` must select `k0` with
 `|X| = A·N/2`), the documented lossiness (random input stays at chance
-level), the dropped DC term, malformed input, `imprint()` and determinism.
+level), the kept DC term and v1 compatibility, the never-worse-than-mean bound, malformed input, `imprint()` and determinism.
 `tests/test_benchmarks.py` checks the benchmark suite (class separation,
 schema, uniform-bytes anchor) and `tests/test_omega_16d_quantum.py` the demo.
 CI runs them on x86_64 and on arm64 for Python 3.11–3.14, then runs the

@@ -1,5 +1,7 @@
 # A Mathematical Operator Model of KSDZ
 
+> **Format note (v2).** This note describes KSDZ format v1: 10 + 12·k bytes, DC dropped, min/max stretch on decode. Format v2 stores DC and inverts the byte mapping exactly, which costs 23 + 12·k bytes. See README, "Rate–distortion against other lossy coders".
+
 *Reverse-engineering the mathematical object implemented by `ksdz_core.py`.*
 
 This document analyses the map actually implemented by

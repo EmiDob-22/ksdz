@@ -33,28 +33,55 @@ class KSDZ_Quantum_Encoder:
                 spectrum[-k] = strength
         return self._to_bytes(np.fft.ifft(spectrum).real)
 
+    # Format v2: MAGIC, version byte, '<QHd' (N, gene count, DC real part),
+    # then genes '<Iff'. v1 (no magic): '<QH' then genes; decoded with the old
+    # min/max stretch for backward compatibility. A v1 archive is mistaken
+    # for v2 only if its N has the low 4 bytes b"KSDZ" (N >= ~1.5e9).
+    MAGIC = b"KSDZ"
+    VERSION = 2
+    _V2_HEAD = '<QHd'
+    _V1_HEAD = '<QH'
+
+    def _from_signal(self, signal):
+        """Exact inverse of _to_signal (rounded, clipped). Keeps absolute
+        scale and offset, unlike the min/max stretch of _to_bytes."""
+        return np.clip(np.rint((signal + 1.0) * 127.5), 0, 255).astype(np.uint8).tobytes()
+
     def compress(self, data_bytes, top_k=10):
         original_size = len(data_bytes)
         sig = self._to_signal(data_bytes)
         spectrum = np.fft.fft(sig)
+        dc = float(spectrum[0].real) if original_size else 0.0
         magnitudes = np.abs(spectrum)
-        magnitudes[0] = 0 
+        magnitudes[0] = 0
         limit = min(top_k, len(spectrum) // 2)
-        top_indices = np.argsort(magnitudes)[-limit:][::-1]
-        
-        header = struct.pack('<QH', original_size, len(top_indices))
-        payload = bytearray(header)
+        top_indices = np.argsort(magnitudes)[-limit:][::-1] if limit > 0 else []
+
+        payload = bytearray(self.MAGIC + bytes([self.VERSION]))
+        payload += struct.pack(self._V2_HEAD, original_size, len(top_indices), dc)
         for idx in top_indices:
             val = spectrum[idx]
-            gene = struct.pack(self.gene_format, int(idx), float(val.real), float(val.imag))
-            payload.extend(gene)
+            payload += struct.pack(self.gene_format, int(idx), float(val.real), float(val.imag))
         return bytes(payload)
 
+    def _parse(self, ksdz_bytes):
+        """Return (version, original_size, gene_count, dc, genes_offset)."""
+        m = len(self.MAGIC)
+        if ksdz_bytes[:m] == self.MAGIC and len(ksdz_bytes) > m:
+            version = ksdz_bytes[m]
+            if version != self.VERSION:
+                raise ValueError(f"unsupported KSDZ format version {version}")
+            off = m + 1
+            n, count, dc = struct.unpack(self._V2_HEAD, ksdz_bytes[off:off + struct.calcsize(self._V2_HEAD)])
+            return 2, n, count, dc, off + struct.calcsize(self._V2_HEAD)
+        n, count = struct.unpack(self._V1_HEAD, ksdz_bytes[:struct.calcsize(self._V1_HEAD)])
+        return 1, n, count, 0.0, struct.calcsize(self._V1_HEAD)
+
     def decompress(self, ksdz_bytes):
-        header_size = struct.calcsize('<QH')
-        original_size, gene_count = struct.unpack('<QH', ksdz_bytes[:header_size])
-        spectrum = np.zeros(original_size, dtype=np.complex64)
-        offset = header_size
+        version, original_size, gene_count, dc, offset = self._parse(ksdz_bytes)
+        spectrum = np.zeros(original_size, dtype=np.complex128)
+        if original_size:
+            spectrum[0] = dc
         for _ in range(gene_count):
             chunk = ksdz_bytes[offset : offset + self.gene_size]
             idx, real, imag = struct.unpack(self.gene_format, chunk)
@@ -63,4 +90,5 @@ class KSDZ_Quantum_Encoder:
             spectrum[idx] = complex(real, imag)
             if idx > 0: spectrum[-idx] = complex(real, -imag)
             offset += self.gene_size
-        return self._to_bytes(np.fft.ifft(spectrum).real)
+        signal = np.fft.ifft(spectrum).real
+        return self._from_signal(signal) if version == 2 else self._to_bytes(signal)

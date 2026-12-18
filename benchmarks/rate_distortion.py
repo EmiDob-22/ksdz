@@ -181,8 +181,12 @@ def dominance(rows, rival_families):
         best = min(rivals, key=lambda s: s["bpv"]) if rivals else None
         verdict = ("dominated" if best else
                    "not_dominated" if cheaper else "no_rival_at_rate")
+        # PSNR lead over the best cheaper rival; a lead of a few hundredths of
+        # a dB over mean_only is a tie, not a useful result.
+        margin = (r["psnr_db"] - max(c["psnr_db"] for c in cheaper)) if cheaper else None
         out.append({
             "verdict": verdict,
+            "margin_db": margin,
             "dataset": r["dataset"],
             "N": r["N"],
             "top_k": r["params"]["top_k"],
@@ -222,6 +226,8 @@ def run_rd(dataset_names, sizes, seed, top_ks=KSDZ_TOPK, tols=ZFP_TOL, steps=QUA
             "ksdz_dominated": sum(v["dominated"] for v in verdicts),
             "ksdz_not_dominated": sum(v["verdict"] == "not_dominated" for v in verdicts),
             "ksdz_no_rival_at_rate": sum(v["verdict"] == "no_rival_at_rate" for v in verdicts),
+            "ksdz_lead_ge_1db": sum(v["verdict"] == "not_dominated" and v["margin_db"] >= 1.0
+                                    for v in verdicts),
             "rivals": rivals,
         },
     }
@@ -245,13 +251,16 @@ def print_report(report):
     for v in report["dominance"]:
         by = v["by"]
         tag = (f"DOMINATED by {by['codec']} {by['params']} "
-               f"({by['bpv']:.4f} bpv, {by['psnr_db']:.1f} dB)") if by else v["verdict"]
+               f"({by['bpv']:.4f} bpv, {by['psnr_db']:.1f} dB)") if by else (
+            v["verdict"] if v["margin_db"] is None
+            else f"{v['verdict']} (lead {v['margin_db']:+.2f} dB)")
         print(f"{v['dataset']:<20}{v['N']:>8}  top_k={v['top_k']:<6}"
               f"{v['ksdz_bpv']:>9.4f} bpv {v['ksdz_psnr_db']:>6.1f} dB  {tag}")
     s = report["summary"]
     print(f"\n[*] KSDZ points: {s['ksdz_points']}; dominated {s['ksdz_dominated']}, "
           f"not dominated {s['ksdz_not_dominated']}, no rival at rate "
-          f"{s['ksdz_no_rival_at_rate']} (rivals: {', '.join(s['rivals']) or 'none'})")
+          f"{s['ksdz_no_rival_at_rate']}; lead >= 1 dB: {s['ksdz_lead_ge_1db']} "
+          f"(rivals: {', '.join(s['rivals']) or 'none'})")
     for fam, why in report["unavailable"].items():
         print(f"[!] {fam} unavailable: {why}")
 

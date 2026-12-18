@@ -6,7 +6,7 @@ Guidance for AI assistants (Claude Code and others) working in this repository.
 
 **KSDZ** is a small Python library that treats bytes as a 1-D signal, takes its
 FFT and keeps only the `top_k` largest-magnitude bins ("genes"). The output is a
-fixed-size **lossy spectral sketch** (`10 + 12·top_k` bytes). For signals with a
+fixed-size **lossy spectral sketch** (`23 + 12·top_k` bytes, format v2). For signals with a
 few dominant frequencies it is a compact summary; for general or high-entropy
 data almost nothing survives. It is not a lossless compressor.
 
@@ -81,16 +81,21 @@ it aborted the process on 1-D input.
 - `imprint(data_bytes, strength_factor=2.0)`: overwrites the "lotus" bins
   `[1, 3, 8]` with magnitude `strength_factor·N`, then inverse-FFTs. A
   watermark / shaping step, not compression; it dominates any later sketch.
-- `compress(data_bytes, top_k=10)`: FFT, zero the DC bin, keep the `top_k`
-  (at most `N/2`) largest bins as genes.
-- `decompress(ksdz_bytes)`: rebuilds a Hermitian spectrum from the genes and
-  inverse-FFTs. Raises `ValueError` for a gene index outside `[0, N)` and
-  `struct.error` for truncated input.
+- `_from_signal(signal)`: exact inverse of `_to_signal` (rounded, clipped);
+  used by v2 decode.
+- `compress(data_bytes, top_k=10)`: FFT, store the DC term in the header, keep
+  the `top_k` (at most `N/2`) largest non-DC bins as genes.
+- `decompress(ksdz_bytes)`: reads v2 or v1, rebuilds a Hermitian spectrum
+  (plus DC for v2) and inverse-FFTs. v2 → `_from_signal`; v1 → the old
+  `_to_bytes` min/max stretch. Raises `ValueError` for a gene index outside
+  `[0, N)` or an unknown version, and `struct.error` for truncated input.
 
-Binary format: header `struct.pack('<QH', original_size, gene_count)`, then
-genes `'<Iff'` (uint32 index, float32 re, float32 im), little-endian. Keep the
-header format, `gene_format` and `gene_size` consistent between `compress` and
-`decompress`, or archives become unreadable.
+Binary format v2: `MAGIC = b"KSDZ"`, version byte `2`, then
+`struct.pack('<QHd', original_size, gene_count, dc)`, then genes `'<Iff'`
+(uint32 index, float32 re, float32 im), little-endian: 23 + 12·k bytes.
+Format v1 (no magic, `'<QH'`, 10 + 12·k bytes) must stay decodable. A v1 file
+is misread as v2 only if the low 4 bytes of its N spell `KSDZ`, which needs
+N ≥ ~1.5·10⁹. Bump `VERSION` for any layout change; never change v2 in place.
 
 ## Conventions
 
@@ -108,13 +113,14 @@ header format, `gene_format` and `gene_size` consistent between `compress` and
 ## Verification status
 
 - **Verified (container, CI):** lossy round-trip and payload format; analytic
-  single-tone anchor; chance-level recovery on uniform bytes; dropped DC term;
+  single-tone anchor; chance-level recovery on uniform bytes; DC term kept (v2);
   `imprint()` boosts the lotus bins; malformed-input errors; Omega16D demo
   shape and snapshot size; benchmark class separation and schema validity;
   dataset determinism (same `(name, N, seed)` → same SHA256); rate–distortion
-  verdicts (N = 10⁶: 30/40 KSDZ points dominated, 24 of them by the mean).
-  KSDZ loses to the mean because the DC bin is dropped and `_to_bytes` applies
-  a min/max stretch.
+  verdicts. At N = 10⁶, format v1 had 30/40 KSDZ points dominated (24 by
+  the mean); v2 has 7/40, with 12 points leading by ≥ 1 dB, all on the random
+  walk and the sinusoid at ≤ 0.1 bpv. The never-worse-than-mean property is
+  tested. v1 archives still decode.
 - **Unverified on the target device:** all throughput numbers. Device runs
   (Samsung S24, Exynos 2400) must be pinned to the X4 core with best-of-3.
 - **Open questions:** intended ranges for `top_k` and `strength_factor`;

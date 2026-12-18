@@ -1,5 +1,7 @@
 # KSDZ Rate–Distortion Study
 
+> **Format note (v2).** This note describes KSDZ format v1: 10 + 12·k bytes, DC dropped, min/max stretch on decode. Format v2 stores DC and inverts the byte mapping exactly, which costs 23 + 12·k bytes. See README, "Rate–distortion against other lossy coders".
+
 *Empirical sweep of the retained-mode budget `top_k`, using the existing
 benchmark framework unmodified. No change to KSDZ or `benchmarks/`.*
 

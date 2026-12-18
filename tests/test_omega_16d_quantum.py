@@ -44,4 +44,4 @@ def test_save_snapshot_writes_fixed_size_sketch(system, tmp_path):
     target = tmp_path / "trajectory.ksdz"
     system.save_snapshot(str(target))
     # compress(top_k=100) on 50*16*4 = 3200 bytes keeps min(100, 1600) genes.
-    assert target.stat().st_size == 10 + 12 * 100
+    assert target.stat().st_size == 23 + 12 * 100  # v2 header + 100 genes
