@@ -74,7 +74,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-The tests pin down the format (payload size), the round-trip type and
+`tests/test_ar1_guard.py` covers the Claude Code AR1 hooks in `.claude/`. The core tests pin down the format (payload size), the round-trip type and
 length, an analytic anchor (a pure cosine at bin `k0` must select `k0` with
 `|X| = A·N/2`), the documented lossiness (random input stays at chance
 level), the dropped DC term, and determinism. CI runs them on x86_64 and on
