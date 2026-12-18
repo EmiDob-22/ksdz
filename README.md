@@ -80,6 +80,16 @@ length, an analytic anchor (a pure cosine at bin `k0` must select `k0` with
 level), the dropped DC term, and determinism. CI runs them on x86_64 and on
 arm64 for Python 3.11–3.14, then runs the benchmark and uploads its JSON.
 
+## Claude Code AR1 hooks
+
+`.claude/` holds project hooks that enforce the AR1 / Termux rules while
+Claude Code works in this repo. To enable them for every project:
+
+```bash
+python tools/install_ar1_hooks.py           # merge into ~/.claude/settings.json (backup kept)
+python tools/install_ar1_hooks.py --remove  # undo
+```
+
 ## License: AGPLv3
 
 This software is licensed under the **GNU Affero General Public License v3.0
