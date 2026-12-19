@@ -17,7 +17,7 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from ksdz_core import KSDZ_Quantum_Encoder  # noqa: E402
 
-HEADER = struct.calcsize("<QH")  # 10 bytes
+HEADER = 5 + struct.calcsize("<QHd")  # v2: b"KSDZ" + version + (N, k, DC) = 23 bytes
 GENE = struct.calcsize("<Iff")   # 12 bytes
 SEED = 0
 
@@ -81,10 +81,10 @@ def test_single_tone_reconstruction_is_good(enc):
     n = np.arange(N)
     data = np.round(127.5 + 100 * np.cos(2 * np.pi * k0 * n / N)).astype(np.uint8).tobytes()
     out = enc.decompress(enc.compress(data, top_k=1))
-    # min-max renormalisation in _to_bytes stretches the output to [0,255],
-    # so compare shape via correlation, not absolute values.
-    r = np.corrcoef(_u8(data), _u8(out))[0, 1]
-    assert r > 0.999
+    # v2 keeps DC and inverts _to_signal exactly, so absolute values survive
+    # up to float32 gene precision and rounding.
+    assert np.max(np.abs(_u8(data) - _u8(out))) <= 1
+    assert psnr(data, out) > 50
 
 
 # --- lossiness is explicit ------------------------------------------------
@@ -109,12 +109,55 @@ def test_zlib_is_lossless_baseline(enc):
     assert zlib.decompress(zlib.compress(data, 9)) == data
 
 
-def test_dc_component_is_dropped(enc):
-    """compress() zeroes magnitudes[0], so the mean level is not encoded."""
+def test_dc_component_is_kept(enc):
+    """v2 stores the DC term in the header (it is never a gene), so a flat
+    signal keeps its level. v1 dropped it and returned a different level."""
     data = bytes([200]) * 1024
     out = enc.decompress(enc.compress(data))
-    assert _u8(out).std() == 0          # flat stays flat
-    assert _u8(out)[0] != 200           # but the level is lost
+    assert out == data
+
+
+@pytest.mark.parametrize("name", ["uniform", "gaussian"])
+@pytest.mark.parametrize("k", [1, 10, 100])
+def test_never_worse_than_mean(enc, name, k):
+    """Projection argument: the reconstruction is the orthogonal projection on
+    {DC} + top-k bins, so its MSE cannot exceed the mean predictor's MSE (up to
+    rounding to uint8). v1 failed this on noise-like data."""
+    rng = np.random.default_rng(SEED)
+    if name == "uniform":
+        data = rng.bytes(65536)
+    else:
+        data = np.clip(np.rint(127.5 + 40 * rng.standard_normal(65536)), 0, 255).astype(np.uint8).tobytes()
+    out = enc.decompress(enc.compress(data, top_k=k))
+    mean = bytes([int(np.rint(_u8(data).mean()))]) * len(data)
+    assert psnr(data, out) >= psnr(data, mean) - 0.05
+
+
+def test_v1_archive_still_decodes(enc):
+    """A v1 archive ('<QH' header, no magic, no DC) decodes with the old
+    min/max stretch, so files written before v2 stay readable."""
+    N, k0 = 256, 5
+    n = np.arange(N)
+    sig = np.cos(2 * np.pi * k0 * n / N)
+    X = np.fft.fft(sig)[k0]
+    v1 = struct.pack("<QH", N, 1) + struct.pack("<Iff", k0, float(X.real), float(X.imag))
+    out = _u8(enc.decompress(v1))
+    assert out.size == N and out.min() == 0 and out.max() >= 254   # stretched
+    assert np.corrcoef(out, sig)[0, 1] > 0.999
+
+
+def test_v2_header_layout(enc):
+    c = enc.compress(bytes(range(256)) * 4, top_k=3)
+    assert c[:4] == b"KSDZ" and c[4] == 2
+    N, k, dc = struct.unpack("<QHd", c[5:HEADER])
+    assert (N, k) == (1024, 3)
+    assert abs(dc - sum(b / 127.5 - 1.0 for b in range(256)) * 4) < 1e-6
+
+
+def test_unsupported_version_raises(enc):
+    bad = b"KSDZ" + bytes([9]) + struct.pack("<QHd", 4, 0, 0.0)
+    with pytest.raises(ValueError, match="version"):
+        enc.decompress(bad)
 
 
 # --- determinism ----------------------------------------------------------
@@ -132,7 +175,10 @@ def test_decompress_out_of_bounds_index_raises_value_error(enc):
         enc.decompress(payload)
 
 
-@pytest.mark.parametrize("payload", [b"", b"\x00\x01\x02", struct.pack("<QH", 128, 5)])
+@pytest.mark.parametrize("payload", [
+    b"", b"\x00\x01\x02", struct.pack("<QH", 128, 5),
+    b"KSDZ\x02" + struct.pack("<QH", 128, 5),
+    b"KSDZ\x02" + struct.pack("<QHd", 128, 5, 0.0)])
 def test_decompress_truncated_input_raises(enc, payload):
     with pytest.raises(struct.error):
         enc.decompress(payload)

@@ -71,6 +71,7 @@ def test_dominance_three_verdicts():
     v = {x["top_k"]: x for x in rd.dominance(rows, ["quant_zlib"])}
     assert v[1]["verdict"] == "dominated" and v[1]["by"]["bpv"] == 0.5
     assert v[2]["verdict"] == "not_dominated" and v[2]["by"] is None
+    assert v[2]["margin_db"] == 5.0 and v[3]["margin_db"] is None
     assert v[3]["verdict"] == "no_rival_at_rate"
 
 

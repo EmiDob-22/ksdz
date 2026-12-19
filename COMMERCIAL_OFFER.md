@@ -12,7 +12,7 @@ The Commercial License allows you to:
 - **Data Hoarding:** Per TB processed.
 
 ## What KSDZ is (and is not)
-KSDZ produces a **lossy, fixed-size spectral sketch** (`10 + 12·top_k` bytes)
+KSDZ produces a **lossy, fixed-size spectral sketch** (`23 + 12·top_k` bytes, format v2)
 of a signal. It is useful where a few dominant frequencies summarise the
 data, such as periodic telemetry, and a bounded payload matters more than
 exact reconstruction.
