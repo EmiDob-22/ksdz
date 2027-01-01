@@ -83,12 +83,16 @@ it aborted the process on 1-D input.
   watermark / shaping step, not compression; it dominates any later sketch.
 - `_from_signal(signal)`: exact inverse of `_to_signal` (rounded, clipped);
   used by v2 decode.
-- `compress(data_bytes, top_k=10)`: FFT, store the DC term in the header, keep
-  the `top_k` (at most `N/2`) largest non-DC bins as genes.
+- `compress(data_bytes, top_k=10)`: real FFT, store the DC term in the header,
+  keep the `top_k` largest bins of `1 … N/2` as genes. Never store `X[N−k]`:
+  it is the conjugate of `X[k]`, and `decompress` restores it. Until
+  2027-01-01 both were stored; those files still decode.
 - `decompress(ksdz_bytes)`: reads v2 or v1, rebuilds a Hermitian spectrum
   (plus DC for v2) and inverse-FFTs. v2 → `_from_signal`; v1 → the old
   `_to_bytes` min/max stretch. Raises `ValueError` for a gene index outside
   `[0, N)` or an unknown version, and `struct.error` for truncated input.
+
+Empty input is valid for `imprint`, `compress` and the round trip.
 
 Binary format v2: `MAGIC = b"KSDZ"`, version byte `2`, then
 `struct.pack('<QHd', original_size, gene_count, dc)`, then genes `'<Iff'`
@@ -118,9 +122,13 @@ N ≥ ~1.5·10⁹. Bump `VERSION` for any layout change; never change v2 in plac
   shape and snapshot size; benchmark class separation and schema validity;
   dataset determinism (same `(name, N, seed)` → same SHA256); rate–distortion
   verdicts. At N = 10⁶, format v1 had 30/40 KSDZ points dominated (24 by
-  the mean); v2 has 7/40, with 12 points leading by ≥ 1 dB, all on the random
-  walk and the sinusoid at ≤ 0.1 bpv. The never-worse-than-mean property is
-  tested. v1 archives still decode.
+  the mean) and v2 had 7/40 while it stored both bins of each pair. With one
+  bin per frequency v2 has 5/40, with 13 points leading by ≥ 1 dB, all on the
+  random walk and the sinusoid at ≤ 0.29 bpv (x86_64 container, seed 1234,
+  NumPy 2.6.0, zfpy 1.0.1, 2027-01-01). The never-worse-than-mean property is
+  tested. v1 archives still decode. Also tested: the phase of every
+  coefficient, clipping, `imprint()` strength and bins, and every metric
+  against values worked out by hand.
 - **Unverified on the target device:** all throughput numbers. Device runs
   (Samsung S24, Exynos 2400) must be pinned to the X4 core with best-of-3.
 - **Open questions:** intended ranges for `top_k` and `strength_factor`;

@@ -1,6 +1,6 @@
 # Research Retrospective
 
-> **Format note (v2).** This note describes KSDZ format v1: 10 + 12·k bytes, DC dropped, min/max stretch on decode. Format v2 stores DC and inverts the byte mapping exactly, which costs 23 + 12·k bytes. See README, "Rate–distortion against other lossy coders".
+> **Format note (v2).** This note describes KSDZ format v1: 10 + 12·k bytes, DC dropped, min/max stretch on decode. Format v2 stores DC and inverts the byte mapping exactly, which costs 23 + 12·k bytes. See README, "Rate–distortion against other lossy coders". Since 2027-01-01 `compress()` also stores one bin per conjugate pair, so the conjugate doubling described here applies only to older files.
 
 *Epistemic history of the KSDZ investigation, in chronological order. Every entry
 is traceable to a commit, a source file, or a measured value in this repository.
@@ -236,7 +236,12 @@ Open questions already posed and made well-defined by this work
 3. A quantitative **idempotency-defect** bound $\|T_k^2-T_k\|$ in terms of the
    `uint8`/`float32` quantisation step.
 4. Whether removing the **conjugate-doubling** redundancy changes only constants
-   (predicted) and not the $\Theta(1/N)$ rate law.
+   (predicted) and not the $\Theta(1/N)$ rate law. **Answered 2027-01-01: yes.**
+   `compress()` now stores one bin per pair. With half the old `top_k` its output
+   is byte-identical in 60 of 60 comparisons (the five benchmark datasets,
+   $N$ = 4096, 65536 and $10^6$, old `top_k` = 2, 10, 100 and 1000, seed 1234;
+   x86_64 container, NumPy 2.6.0). The same output therefore costs $23+6k$
+   instead of $23+12k$ bytes for even $k$, still independent of $N$.
 5. **Rate–distortion curves per signal class** at a fixed distortion target,
    solving $k^\star(\varepsilon)$ from the measured α and the $R(k)$ law.
 6. The **continuous $N\to\infty$ limit**: whether the discrete $\mathcal T_k$

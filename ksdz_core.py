@@ -23,6 +23,8 @@ class KSDZ_Quantum_Encoder:
         return np.clip(normalized, 0, 255).astype(np.uint8).tobytes()
 
     def imprint(self, data_bytes, strength_factor=2.0):
+        if not data_bytes:
+            return b""
         sig = self._to_signal(data_bytes)
         spectrum = np.fft.fft(sig)
         N = len(spectrum)
@@ -49,12 +51,13 @@ class KSDZ_Quantum_Encoder:
 
     def compress(self, data_bytes, top_k=10):
         original_size = len(data_bytes)
-        sig = self._to_signal(data_bytes)
-        spectrum = np.fft.fft(sig)
-        dc = float(spectrum[0].real) if original_size else 0.0
+        # The signal is real, so X[N-k] is the conjugate of X[k]. Bins up to N/2
+        # are enough: decompress() restores the other half.
+        spectrum = np.fft.rfft(self._to_signal(data_bytes)) if original_size else np.zeros(1, complex)
+        dc = float(spectrum[0].real)
         magnitudes = np.abs(spectrum)
-        magnitudes[0] = 0
-        limit = min(top_k, len(spectrum) // 2)
+        magnitudes[0] = -1  # DC is in the header; never pick it, not even on a tie
+        limit = min(top_k, original_size // 2)
         top_indices = np.argsort(magnitudes)[-limit:][::-1] if limit > 0 else []
 
         payload = bytearray(self.MAGIC + bytes([self.VERSION]))
@@ -90,5 +93,7 @@ class KSDZ_Quantum_Encoder:
             spectrum[idx] = complex(real, imag)
             if idx > 0: spectrum[-idx] = complex(real, -imag)
             offset += self.gene_size
+        if not original_size:
+            return b""
         signal = np.fft.ifft(spectrum).real
         return self._from_signal(signal) if version == 2 else self._to_bytes(signal)

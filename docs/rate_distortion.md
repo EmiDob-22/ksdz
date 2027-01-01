@@ -1,6 +1,6 @@
 # KSDZ Rate–Distortion Study
 
-> **Format note (v2).** This note describes KSDZ format v1: 10 + 12·k bytes, DC dropped, min/max stretch on decode. Format v2 stores DC and inverts the byte mapping exactly, which costs 23 + 12·k bytes. See README, "Rate–distortion against other lossy coders".
+> **Format note (v2).** This note describes KSDZ format v1: 10 + 12·k bytes, DC dropped, min/max stretch on decode. Format v2 stores DC and inverts the byte mapping exactly, which costs 23 + 12·k bytes. See README, "Rate–distortion against other lossy coders". Since 2027-01-01 `compress()` also stores one bin per conjugate pair, so the conjugate doubling described here applies only to older files.
 
 *Empirical sweep of the retained-mode budget `top_k`, using the existing
 benchmark framework unmodified. No change to KSDZ or `benchmarks/`.*
