@@ -38,6 +38,15 @@ sketch = enc.compress(data, top_k=10)   # bytes, 23 + 12*top_k long
 approx = enc.decompress(sketch)         # bytes, len(approx) == len(data)
 ```
 
+`decompress` takes the length of its output from the header, and a damaged file
+or a file of another kind can claim any length. So it raises `ValueError` above
+`max_size` bytes. The default is 8 MiB. For longer data pass your own limit:
+`enc.decompress(sketch, max_size=len(data))`. The limit is about memory:
+`decompress` needs 48 bytes of it per byte of output, and up to 160 if the length
+has a large prime factor. That is 0.4 to 1.3 GB for 8 MiB (v1 and v2 archives with
+one coefficient, N = 6.4·10⁶ to 2²³, x86_64 container, 2027-01-02, Python 3.13.18
+with NumPy 2.6.0 and Python 3.11.18 with NumPy 1.24.4).
+
 ## Benchmark
 
 The `benchmarks/` suite compares KSDZ with lossless coders (zlib, zstd, lz4)
@@ -177,9 +186,10 @@ length, an analytic anchor (a pure cosine at bin `k0` must select `k0` with
 `|X| = A·N/2`), the documented lossiness (random input stays at chance
 level), the kept DC term and v1 compatibility, the never-worse-than-mean bound, malformed input, `imprint()` and determinism.
 `tests/test_ksdz_gaps.py` adds the phase of every coefficient, clipping, v1
-files of any amplitude, one bin per frequency, the marks of `imprint()` and
-empty input. `tests/test_metrics_by_hand.py` compares each metric with values
-worked out by hand.
+files of any amplitude, one bin per frequency, the marks of `imprint()`, empty
+input and the limit on the length in the header.
+`tests/test_metrics_by_hand.py` compares each metric with values worked out by
+hand.
 `tests/test_benchmarks.py` checks the benchmark suite (class separation,
 schema, uniform-bytes anchor) and `tests/test_omega_16d_quantum.py` the demo.
 CI runs them on x86_64 and on arm64 for Python 3.11–3.14, then runs the

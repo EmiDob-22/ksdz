@@ -80,8 +80,15 @@ class KSDZ_Quantum_Encoder:
         n, count = struct.unpack(self._V1_HEAD, ksdz_bytes[:struct.calcsize(self._V1_HEAD)])
         return 1, n, count, 0.0, struct.calcsize(self._V1_HEAD)
 
-    def decompress(self, ksdz_bytes):
+    # The header can claim any length. decompress() needs 48 bytes of memory per
+    # byte of output, and up to 160 if the length has a large prime factor:
+    # 0.4 to 1.3 GB for 2**23 bytes.
+    MAX_SIZE = 2**23
+
+    def decompress(self, ksdz_bytes, max_size=MAX_SIZE):
         version, original_size, gene_count, dc, offset = self._parse(ksdz_bytes)
+        if original_size > max_size:
+            raise ValueError(f"KSDZ data claims {original_size} bytes of output, more than max_size={max_size}")
         spectrum = np.zeros(original_size, dtype=np.complex128)
         if original_size:
             spectrum[0] = dc

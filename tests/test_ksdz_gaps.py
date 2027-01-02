@@ -133,6 +133,44 @@ def test_coefficients_of_an_empty_signal_are_corrupt(enc):
         enc.decompress(b"KSDZ\x02" + struct.pack("<QHd", 0, 1, 0.0) + struct.pack("<Iff", 0, 1.0, 0.0))
 
 
+# --- the length in the header is not trusted --------------------------------
+
+@pytest.mark.parametrize("blob", [b"KSDZ\x02" + struct.pack("<QHd", 1000, 0, 0.0), struct.pack("<QH", 1000, 0)])
+def test_max_size_is_the_longest_output_allowed(enc, blob):
+    assert len(enc.decompress(blob, max_size=1000)) == 1000
+    with pytest.raises(ValueError, match="claims 1000 bytes of output, more than max_size=999"):
+        enc.decompress(blob, max_size=999)
+
+
+def test_default_limit_is_8_mib(enc):
+    """Written out on purpose: 2**23 bytes of output need up to 1.3 GB."""
+    with pytest.raises(ValueError, match="claims 8388609 bytes of output, more than max_size=8388608"):
+        enc.decompress(b"KSDZ\x02" + struct.pack("<QHd", 2**23 + 1, 0, 0.0))
+
+
+def test_one_wrong_bit_in_the_length(enc):
+    blob = bytearray(enc.compress(bytes(range(250)) * 4))
+    blob[12] ^= 0x80                                               # the highest bit of N
+    with pytest.raises(ValueError, match="more than max_size"):
+        enc.decompress(bytes(blob))
+
+
+def test_a_file_of_another_kind(enc):
+    """Without the magic it is read as v1, and its first 8 bytes as the length."""
+    with pytest.raises(ValueError, match="more than max_size"):
+        enc.decompress(b"\x89PNG\r\n\x1a\n" + bytes(100))
+
+
+def test_benchmarks_are_not_limited(enc, monkeypatch):
+    """--sizes may be larger than the default limit."""
+    from benchmarks.ksdz_adapter import KsdzTransform
+    monkeypatch.setattr(KSDZ_Quantum_Encoder.decompress, "__defaults__", (100,))
+    codec, data = KsdzTransform(top_k=5), bytes(range(250)) * 4
+    assert len(codec.decode(codec.encode(data))) == 1000
+    with pytest.raises(ValueError, match="max_size=100"):
+        enc.decompress(enc.compress(data))
+
+
 def test_flat_signals_never_store_bin_0(enc):
     """All bins are zero, so only an explicit exclusion keeps DC out."""
     for n in range(2, 300):
