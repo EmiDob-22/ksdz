@@ -50,7 +50,7 @@ class KsdzTransform(LossyTransformCodec):
         return self._enc.compress(x, top_k=self._top_k)
 
     def decode(self, x):
-        return self._enc.decompress(x)
+        return self._enc.decompress(x, max_size=sys.maxsize)  # x comes from encode()
 
 
 class Unavailable(LossyTransformCodec):

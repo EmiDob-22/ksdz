@@ -87,10 +87,12 @@ it aborted the process on 1-D input.
   keep the `top_k` largest bins of `1 … N/2` as genes. Never store `X[N−k]`:
   it is the conjugate of `X[k]`, and `decompress` restores it. Until
   2027-01-01 both were stored; those files still decode.
-- `decompress(ksdz_bytes)`: reads v2 or v1, rebuilds a Hermitian spectrum
-  (plus DC for v2) and inverse-FFTs. v2 → `_from_signal`; v1 → the old
-  `_to_bytes` min/max stretch. Raises `ValueError` for a gene index outside
-  `[0, N)` or an unknown version, and `struct.error` for truncated input.
+- `decompress(ksdz_bytes, max_size=MAX_SIZE)`: reads v2 or v1, rebuilds a
+  Hermitian spectrum (plus DC for v2) and inverse-FFTs. v2 → `_from_signal`;
+  v1 → the old `_to_bytes` min/max stretch. Raises `ValueError` for a length
+  above `max_size` (default `2**23` bytes), a gene index outside `[0, N)` or an
+  unknown version, and `struct.error` for truncated input. Check the length
+  before any allocation: Android grants every request and then closes the app.
 
 Empty input is valid for `imprint`, `compress` and the round trip.
 
@@ -118,8 +120,9 @@ N ≥ ~1.5·10⁹. Bump `VERSION` for any layout change; never change v2 in plac
 
 - **Verified (container, CI):** lossy round-trip and payload format; analytic
   single-tone anchor; chance-level recovery on uniform bytes; DC term kept (v2);
-  `imprint()` boosts the lotus bins; malformed-input errors; Omega16D demo
-  shape and snapshot size; benchmark class separation and schema validity;
+  `imprint()` boosts the lotus bins; malformed-input errors, including a length
+  above `max_size`; Omega16D demo shape and snapshot size; benchmark class
+  separation and schema validity;
   dataset determinism (same `(name, N, seed)` → same SHA256); rate–distortion
   verdicts. At N = 10⁶, format v1 had 30/40 KSDZ points dominated (24 by
   the mean) and v2 had 7/40 while it stored both bins of each pair. With one
